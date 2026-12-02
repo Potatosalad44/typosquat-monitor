@@ -1,0 +1,46 @@
+name: Typosquat check
+
+on:
+  schedule:
+    - cron: "17 12 * * *"   # every day around 6:17 AM Central
+  workflow_dispatch:         # lets you click "Run workflow" any time
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dnstwist
+        run: pip install dnstwist
+
+      - name: Look for lookalike domains
+        id: scan
+        run: python check.py
+
+      - name: Save list of domains already seen
+        run: |
+          git config user.name "typosquat-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add known.txt
+          git diff --cached --quiet || git commit -m "Update known lookalike domains"
+          git push
+
+      - name: Open an issue (GitHub emails you)
+        if: steps.scan.outputs.new_count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "${{ steps.scan.outputs.title }}" \
+            --body-file new_domains.md \
+            --assignee "${{ github.repository_owner }}"
